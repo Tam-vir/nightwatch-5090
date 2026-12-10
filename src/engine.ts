@@ -106,12 +106,15 @@ export async function decide(event: NightEvent): Promise<DecideResult> {
   }
 
   // Process the event, and any event it unblocked, in seq order.
-  let outcome: SessionOutcome | undefined;
   for (const ready of ordering.ready) {
-    outcome = decideNew(session, ready);
+    decideNew(session, ready);
   }
 
-  if (!outcome) {
+  // The answer is the one stored under this event's own seq. Filling a gap can
+  // release a whole batch of held events, and each of them is answered by the
+  // request that was waiting for it - not by the request that filled the gap.
+  const stored = session.responses.get(event.seq);
+  if (!stored) {
     // Nothing was ready: the event is still waiting.
     return {
       status: 200,
@@ -120,7 +123,7 @@ export async function decide(event: NightEvent): Promise<DecideResult> {
     };
   }
 
-  return { status: outcome.status, body: outcome.body, replayed: false };
+  return { status: stored.status, body: stored.body, replayed: false };
 }
 
 /**

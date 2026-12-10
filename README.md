@@ -41,6 +41,24 @@ bun run typecheck  # tsc, strict
 bun run build      # bundle to dist/
 ```
 
+### Testing a live server
+
+`scripts/test_api.py` exercises a running service over real HTTP: the health
+check, every event type, every error code, the response shape, the rules, the
+ordering rules, the rush-hour concurrency, and the timings. It needs only
+`requests`.
+
+```bash
+PORT=3000 bun index.ts          # in one shell
+python3 scripts/test_api.py      # in another
+
+python3 scripts/test_api.py --base-url https://your.service
+python3 scripts/test_api.py --only ordering --verbose
+```
+
+It exits 0 when everything passes, 1 when a test fails, and 2 when the service
+cannot be reached.
+
 ## Endpoints
 
 - `GET /health` — `{"status":"ok"}`, HTTP 200. The grader waits up to 90 s for
@@ -76,6 +94,8 @@ place.
 
 - `src/replay.test.ts` — the golden replay of Night 0: every delivery must get
   exactly the expected status and body. This is the acceptance gate.
+- `src/api.test.ts` — the API over HTTP: every status code of PS section 8.4,
+  the shape of a good answer, duplicates, and the ordering of a night.
 - `src/compile/compiler.test.ts` — the gold compiled JSON from the Rule
   Language PDF.
 - `src/compile/conformance.test.ts` — the desk's phrasings (RL section 1.7).

@@ -10,6 +10,7 @@
 
 import { afterEach, beforeEach, describe, expect, test } from "bun:test";
 import { app } from "./app";
+import { closeDatabase } from "./database";
 import {
   clearQueue,
   droppedCount,
@@ -81,7 +82,11 @@ function transfer(seq: number, sessionId: string, amount: number) {
 }
 
 describe("the write-behind", () => {
+  // The suite must not touch a real database. Bun loads .env, and that points
+  // at a live cluster, so the URI is cleared for the whole file and every test
+  // sets the one it needs. Restoring the ambient URI would reconnect to it.
   const originalUri = process.env.MONGODB_URI;
+  delete process.env.MONGODB_URI;
 
   beforeEach(() => {
     resetCounters();
@@ -91,7 +96,11 @@ describe("the write-behind", () => {
     resetCounters();
   });
 
-  afterEach(() => {
+  afterEach(async () => {
+    // Drop the client built for the test's URI, so the next test does not
+    // inherit it.
+    await closeDatabase();
+
     if (originalUri === undefined) {
       delete process.env.MONGODB_URI;
     } else {
