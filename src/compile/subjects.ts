@@ -731,20 +731,12 @@ const FEATURE_PATTERNS: SubjectPattern[] = [
         ["was", "were", "has", "have", "had", "is"],
         ["changed", "swapped", "replaced", "switched", "migrated", "updated"],
       ],
-      // "how many minutes ago the SIM of the same customer was swapped"
+      // "how many minutes ago the device of the same customer was changed"
       [
-        ["sim", "sim-card", "simcard"],
+        ["device", "devices", "handset", "phone"],
         [SAME_CUSTOMER_OR_ACCOUNT_GROUP],
         ["was", "were", "has", "have", "had", "is"],
-        ["swapped", "replaced", "changed", "renewed"],
-      ],
-      // "how many minutes ago the password of the same customer was last reset"
-      [
-        ["password", "pin", "credential", "credentials"],
-        [SAME_CUSTOMER_OR_ACCOUNT_GROUP],
-        ["was", "were", "has", "have", "had", "is"],
-        ["last", "most", "recent"],
-        ["reset", "resets", "changed"],
+        ["changed", "swapped", "replaced", "switched", "migrated", "updated"],
       ],
     ],
   },
