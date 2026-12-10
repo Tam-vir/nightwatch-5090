@@ -58,6 +58,28 @@ const DECISION_WORDS: Record<string, Decision> = {
   decline: "DECLINE",
 };
 
+/**
+ * Is this word a decision word here?
+ *
+ * RL section 1.7: the decision is said as "approve it", "hold it (for the
+ * analysts)" or "decline it" - the word is always followed by "it". That
+ * matters, because "hold" is also an ordinary word: "if all of these hold:
+ * ..." names the shape of the condition, not a decision.
+ */
+function isDecisionWord(words: string[], index: number): Decision | undefined {
+  const decision = DECISION_WORDS[words[index]!];
+  if (decision === undefined) {
+    return undefined;
+  }
+
+  // "approve it", "hold it", "decline it".
+  if (words[index + 1] !== "it") {
+    return undefined;
+  }
+
+  return decision;
+}
+
 const REASON_WORDS: Record<string, ReasonCode> = {
   "account takeover": "ACCOUNT_TAKEOVER",
   "mule activity": "MULE_ACTIVITY",
@@ -189,7 +211,7 @@ interface OutcomeSplit {
 function splitOutcome(words: string[]): OutcomeSplit {
   const decisionIndices: number[] = [];
   for (let index = 0; index < words.length; index += 1) {
-    if (DECISION_WORDS[words[index]!] !== undefined) {
+    if (isDecisionWord(words, index) !== undefined) {
       decisionIndices.push(index);
     }
   }
@@ -308,8 +330,8 @@ function parseOutcome(words: string[]): ParsedOutcome | null {
   for (let index = 0; index < words.length; index += 1) {
     const word = words[index]!;
 
-    if (DECISION_WORDS[word] !== undefined && decision === null) {
-      decision = DECISION_WORDS[word]!;
+    if (decision === null && isDecisionWord(words, index) !== undefined) {
+      decision = isDecisionWord(words, index)!;
       continue;
     }
 
@@ -487,12 +509,26 @@ const BOUND_PHRASES: BoundPhrase[] = [
  * after it ("the SIM was swapped 60 minutes ago OR LESS"). Both are read from
  * the same window: the subject's own words followed by the gap.
  */
-function readComparison(subjectWords: string[], gap: string[]): ReadComparison | null {
+function readComparison(
+  keyword: string,
+  subjectWords: string[],
+  gap: string[],
+): ReadComparison | null {
   const window = [...subjectWords, ...gap];
   const subjectLength = subjectWords.length;
 
   // How many gap words a match at window index `end` (exclusive) used.
   const used = (end: number): number => Math.max(0, end - subjectLength);
+
+  // The age band has its own plain words: RL section 1.7 says "aged 60 or
+  // more" is the value "60+", not a number. This is read before the numeric
+  // bounds, which would otherwise turn it into "60 or more".
+  if (keyword === "event.customer.age_band") {
+    const band = readAgeBand(window, subjectLength);
+    if (band !== undefined) {
+      return band;
+    }
+  }
 
   // `is_missing`: "is missing" or "is missing or null".
   for (let index = 0; index < window.length; index += 1) {
@@ -530,15 +566,15 @@ function readComparison(subjectWords: string[], gap: string[]): ReadComparison |
   // `neq`: "is not equal to X", "is something other than X".
   for (let index = 0; index < window.length - 2; index += 1) {
     if (window[index] === "not" && window[index + 1] === "equal" && window[index + 2] === "to") {
-      const value = readValue(window.slice(index + 3));
-      if (value !== undefined) {
-        return { op: "neq", value, consumed: used(index + 3) };
+      const read = readValue(window.slice(index + 3));
+      if (read !== undefined) {
+        return { op: "neq", value: read.value, consumed: used(index + 3 + read.used) };
       }
     }
     if (window[index] === "other" && window[index + 1] === "than") {
-      const value = readValue(window.slice(index + 2));
-      if (value !== undefined) {
-        return { op: "neq", value, consumed: used(index + 2) };
+      const read = readValue(window.slice(index + 2));
+      if (read !== undefined) {
+        return { op: "neq", value: read.value, consumed: used(index + 2 + read.used) };
       }
     }
   }
@@ -585,13 +621,132 @@ function readComparison(subjectWords: string[], gap: string[]): ReadComparison |
     if (window[index + 1] === "missing") {
       continue;
     }
-    const value = readValue(window.slice(index + 1));
-    if (value !== undefined) {
-      return { op: "eq", value, consumed: used(index + 1) };
+    const read = readValue(window.slice(index + 1));
+    if (read !== undefined) {
+      return { op: "eq", value: read.value, consumed: used(index + 1 + read.used) };
     }
   }
 
+  // A published enum value said in plain words, with no "is": "the transfer
+  // was sent by RTGS", "the customer is an elderly customer".
+  //
+  // RL section 1.7: "Published enum values ... may be said in plain words
+  // that fit exactly one value." The words may sit in the gap after the
+  // subject, with an article in front of them.
+  const bare = readBareEnumValue(gap);
+  if (bare !== undefined) {
+    return { op: "eq", value: bare.value, consumed: used(bare.used) };
+  }
+
   return null;
+}
+
+/**
+ * Read an age band said in plain words.
+ *
+ * RL section 1.7: "aged 60 or more" is the age band "60+". The published
+ * bands are "18-25", "26-35", "36-45", "46-59" and "60+", so the desk says
+ * the band either by its own name or by the age it starts at.
+ */
+function readAgeBand(
+  window: string[],
+  subjectLength: number,
+): ReadComparison | undefined {
+  const used = (end: number): number => Math.max(0, end - subjectLength);
+
+  for (let index = 0; index < window.length; index += 1) {
+    const word = window[index]!;
+
+    // The band said by its own name: "60+", "26-35".
+    if (AGE_BAND_VALUES.has(word)) {
+      return { op: "eq", value: word, consumed: used(index + 1) };
+    }
+
+    // "aged 60 or more", "aged 60", "60 or older".
+    if (/^\d+$/.test(word)) {
+      const age = Number(word);
+      const next = window[index + 1];
+      const after = window[index + 2];
+      if (next === "or" && (after === "more" || after === "older" || after === "above")) {
+        return { op: "eq", value: ageBandFor(age), consumed: used(index + 3) };
+      }
+      if (next === "or" && after === "less") {
+        // "aged 45 or less" is the band below 46.
+        return { op: "eq", value: ageBandBelow(age), consumed: used(index + 3) };
+      }
+    }
+  }
+
+  return undefined;
+}
+
+/** The age band that starts at `age`. */
+function ageBandFor(age: number): string {
+  for (const band of AGE_BAND_VALUES) {
+    if (band.endsWith("+")) {
+      const start = Number(band.slice(0, -1));
+      if (age >= start) {
+        return band;
+      }
+      continue;
+    }
+    const [low, high] = band.split("-").map(Number);
+    if (age >= (low ?? 0) && age <= (high ?? 0)) {
+      return band;
+    }
+  }
+  return `${age}+`;
+}
+
+/** The age band just below `age`. */
+function ageBandBelow(age: number): string {
+  const bands = [...AGE_BAND_VALUES].filter((band) => !band.endsWith("+"));
+  for (const band of bands) {
+    const [low, high] = band.split("-").map(Number);
+    if (age >= (low ?? 0) && age <= (high ?? 0)) {
+      return band;
+    }
+  }
+  return `${age}+`;
+}
+
+/** The published age bands (RL section 2). */
+const AGE_BAND_VALUES = new Set(["18-25", "26-35", "36-45", "46-59", "60+"]);
+
+/**
+ * Read a published enum value out of a gap, when the gap holds nothing else.
+ *
+ * Only the first meaningful word of the gap is looked at, and it must name
+ * exactly one enum value of the whole table. The gap must not reach past the
+ * end of the clause, so a gap holding a whole clause is never mistaken for a
+ * value.
+ *
+ * The number of gap words the value used is returned with it, so that the
+ * connector that follows the value ("and", "or") is not swallowed: "the
+ * customer is elderly, and the rail is RTGS" must keep its "and".
+ */
+function readBareEnumValue(gap: string[]): { value: string; used: number } | undefined {
+  for (let index = 0; index < gap.length; index += 1) {
+    const word = gap[index]!;
+    // The end of the clause: the value is not here.
+    if (CLAUSE_BOUNDARY_WORDS.has(word)) {
+      return undefined;
+    }
+    // Skip the articles and the words that merely introduce the value.
+    if (word === "a" || word === "an" || word === "the") {
+      continue;
+    }
+    if (word === "by" || word === "of" || word === "on" || word === "in" || word === "to") {
+      continue;
+    }
+    const value = resolveEnumValue(word);
+    if (value === undefined) {
+      return undefined;
+    }
+    return { value, used: index + 1 };
+  }
+
+  return undefined;
 }
 
 /**
@@ -599,35 +754,42 @@ function readComparison(subjectWords: string[], gap: string[]): ReadComparison |
  *
  * Numbers are in digits; open text values are in double quotes; published enum
  * values may be said in plain words; booleans are true/false.
+ *
+ * The number of words the value used is returned with it, so that the
+ * connector that follows the value is not swallowed. "the customer is elderly,
+ * and the rail is RTGS" must keep its "and".
  */
-function readValue(words: string[]): unknown | undefined {
-  for (const word of words) {
+function readValue(words: string[]): { value: unknown; used: number } | undefined {
+  for (let index = 0; index < words.length; index += 1) {
+    const word = words[index]!;
     if (/^-?\d+$/.test(word)) {
-      return Number(word);
+      return { value: Number(word), used: index + 1 };
     }
   }
 
-  for (const word of words) {
+  for (let index = 0; index < words.length; index += 1) {
+    const word = words[index]!;
     if (word.startsWith('"')) {
-      return word.slice(1, -1);
+      return { value: word.slice(1, -1), used: index + 1 };
     }
   }
 
-  for (const word of words) {
+  for (let index = 0; index < words.length; index += 1) {
+    const word = words[index]!;
     if (word === "true") {
-      return true;
+      return { value: true, used: index + 1 };
     }
     if (word === "false") {
-      return false;
+      return { value: false, used: index + 1 };
     }
     if (word === "null") {
-      return null;
+      return { value: null, used: index + 1 };
     }
   }
 
   const enumValue = resolveEnumValue(words[0] ?? "");
   if (enumValue !== undefined) {
-    return enumValue;
+    return { value: enumValue, used: 1 };
   }
 
   return undefined;
@@ -640,7 +802,15 @@ function collectQuotedValues(words: string[]): string[] {
     .map((word) => word.slice(1, -1));
 }
 
-/** Collect the values in a list: quoted values first, then plain enum words. */
+/**
+ * Collect the values in a list: quoted values first, then plain enum words.
+ *
+ * RL section 1.7: "Every element, in order: 'is one of', 'is none of', also
+ * for a list of one element." The elements are separated by commas and by
+ * "or"/"and" alike - "is one of NPSB, BEFTN or RTGS" is a list of three. The
+ * list ends where the clause ends, so a word that opens the next clause stops
+ * it.
+ */
 function collectValues(words: string[]): unknown[] {
   const quoted = collectQuotedValues(words);
   if (quoted.length > 0) {
@@ -649,7 +819,12 @@ function collectValues(words: string[]): unknown[] {
 
   const values: unknown[] = [];
   for (const word of words) {
-    if (word === "and" || word === "or") {
+    // The separators between elements are not values.
+    if (word === "and" || word === "or" || word === ",") {
+      continue;
+    }
+    // A word that opens the next clause ends the list.
+    if (CLAUSE_BOUNDARY_WORDS.has(word)) {
       break;
     }
     if (word.startsWith('"')) {
@@ -674,6 +849,29 @@ function collectValues(words: string[]): unknown[] {
 
   return values;
 }
+
+/**
+ * Words that open the next clause, so that a list of values ends here.
+ */
+const CLAUSE_BOUNDARY_WORDS = new Set([
+  "either",
+  "both",
+  "when",
+  "if",
+  "then",
+  "unless",
+  "because",
+  "while",
+  "once",
+  "top",
+  "check",
+  "checking",
+  "freeze",
+  "keep",
+  "decline",
+  "approve",
+  "hold",
+]);
 
 /**
  * Resolve a plain-word enum value, e.g. "RTGS" -> "RTGS", "elderly" ->
@@ -743,7 +941,7 @@ function parseCondition(words: string[]): { condition: Condition; degraded: bool
     const gap = next ? body.slice(subject.end, next.start) : body.slice(subject.end);
     const subjectWords = body.slice(subject.start, subject.end);
 
-    const comparison = readComparison(subjectWords, gap);
+    const comparison = readComparison(subject.keyword, subjectWords, gap);
 
     let consumed = gap.length;
 
@@ -756,6 +954,9 @@ function parseCondition(words: string[]): { condition: Condition; degraded: bool
       });
     } else if (IMPLIED_TRUE_FACTS.has(subject.keyword) && !saysNo(gap)) {
       // "a payee they have never paid before" is the statement "is new = true".
+      // The subject phrase carries the whole meaning, so the gap after it is
+      // only the connector to the next clause.
+      consumed = 0;
       leaves.push({ fact: subject.keyword, op: "eq", value: true });
     } else {
       degraded = true;
@@ -877,6 +1078,12 @@ interface GroupBuilder {
  * "A and B and either C or D" -> all[ A, B, any[C, D] ]
  * "either A or B"            -> any[ A, B ]
  * "A and B"                  -> all[ A, B ]
+ *
+ * The words before the first subject may name the shape of the whole group:
+ * "all of these:", "any one of these:", "three things:", "both", "either".
+ * RL section 1.7 says the groups nest, so the prefix is read as a sequence of
+ * shape directives rather than scanned: "all of these hold: either A or B,
+ * and C" is all[ any[A, B], C ], not any[ A, B, C ].
  */
 function buildGroup(
   body: string[],
@@ -888,18 +1095,23 @@ function buildGroup(
     return leaves[0]!;
   }
 
-  // The words before the first subject may name the shape of the whole group:
-  // "all of these:", "any one of these:", "three things:".
   const prefix = body.slice(0, subjects[0]!.start);
-  const topIsAny = prefix.some((word) => word === "any");
+  const shape = readPrefixShape(prefix);
 
-  const root: GroupBuilder = { kind: topIsAny ? "any" : "all", items: [] };
+  const root: GroupBuilder = { kind: shape.kind, items: [] };
   const stack: GroupBuilder[] = [root];
 
   for (let index = 0; index < leaves.length; index += 1) {
-    const connector = connectors[index] ?? [];
+    // `connectors[i]` holds the words between leaf i and leaf i+1, so the
+    // connector that precedes leaf `index` is `connectors[index - 1]`.
+    const connector = index > 0 ? connectors[index - 1] ?? [] : [];
 
-    if (index > 0) {
+    if (index === 0 && shape.opensEither) {
+      // "either X or Y" opens an any-group inside the named group.
+      const group: GroupBuilder = { kind: "any", items: [] };
+      root.items.push(group);
+      stack.push(group);
+    } else if (index > 0) {
       if (connector.includes("either")) {
         // "either X or Y" opens an any-group.
         const group: GroupBuilder = { kind: "any", items: [] };
@@ -924,6 +1136,56 @@ function buildGroup(
   }
 
   return finishGroup(root);
+}
+
+/** The shape the words before the first subject name. */
+interface PrefixShape {
+  /** The kind of the group they open. */
+  kind: "all" | "any";
+  /** True when an "either" follows the cue and opens a nested any-group. */
+  opensEither: boolean;
+}
+
+/**
+ * Read the shape of the group from the words before the first subject.
+ *
+ * The cues of RL section 1.7:
+ *   - "all of these: ..."   opens an all-group
+ *   - "any one of these: ..." opens an any-group
+ *   - "three things: ..."   opens an all-group
+ *   - "both ..."            opens an all-group
+ *   - "either ..."          opens an any-group
+ *
+ * A cue and an "either" can sit together: "all of these hold: either A or B,
+ * and C" opens an all-group and then, inside it, an any-group.
+ */
+function readPrefixShape(prefix: string[]): PrefixShape {
+  let kind: "all" | "any" = "all";
+  let cueFound = false;
+
+  for (const word of prefix) {
+    if (word === "any") {
+      // "any one of these" - the any-group.
+      kind = "any";
+      cueFound = true;
+      continue;
+    }
+    if (word === "all" || word === "both") {
+      kind = "all";
+      cueFound = true;
+      continue;
+    }
+    if (word === "either") {
+      if (cueFound) {
+        // The "either" comes after the cue, so it opens a nested any-group.
+        return { kind, opensEither: true };
+      }
+      // A bare "either" names the shape of the group itself.
+      return { kind: "any", opensEither: false };
+    }
+  }
+
+  return { kind, opensEither: false };
 }
 
 /** Turn the builder tree into the condition language. */

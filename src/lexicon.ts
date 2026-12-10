@@ -57,6 +57,16 @@ export interface FeatureSpec {
   distinctField?: string;
   /** For `count` with a threshold filter: only events matching count. */
   filter?: { field: string; op: "gte" | "lte" | "eq"; value: number | boolean | string };
+  /**
+   * For `count`, `sum` and `distinct` with a filter on a nested field, whose
+   * value may be missing or null.
+   */
+  nestedFilter?: {
+    /** The dotted path inside the event, e.g. `counterparty.first_seen`. */
+    path: string;
+    /** "missing" means the field is absent or null. */
+    op: "missing" | "present";
+  };
   /** For `latestValue`: the field read off the latest matching event. */
   valueField?: string;
   /** For `minsSince`: only events matching this filter count. */
@@ -379,6 +389,8 @@ export const FEATURES: FeatureSpec[] = [
     includeCurrent: false,
     missingIfNone: false,
     field: "amount",
+    // "whose event.counterparty.first_seen is missing or null"
+    nestedFilter: { path: "counterparty.first_seen", op: "missing" },
   },
   {
     keyword: "f.out_sum_30m_inc",
@@ -496,8 +508,9 @@ export const FEATURES: FeatureSpec[] = [
     key: "customer_id",
     includeCurrent: false,
     missingIfNone: true,
-    // No success filter: "the latest earlier event among the logins (LOGIN)".
-    // Contrast with f.mins_since_fail, which explicitly filters on success=false.
+    // "the latest earlier event among the logins (LOGIN) of the same customer
+    //  whose event.success equals true"
+    sinceFilter: { field: "success", op: "eq", value: true },
   },
   {
     keyword: "f.mins_since_out",

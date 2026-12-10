@@ -1079,14 +1079,17 @@ const FEATURE_PATTERNS: SubjectPattern[] = [
   {
     keyword: "f.small_card_10m",
     alternatives: [
+      // "the number of small card payments on the same card"
+      //
+      // The word "small" carries the feature's own filter ("whose amount is at
+      // most 100"), so the subject must not swallow the number: a bound inside
+      // the subject would be read as the rule's own comparison.
       [
         [...COUNT_WORDS],
         ["of"],
         [...SMALL_WORDS],
         ["card", "cards"],
         ["payments", "payment", "charges", "charge", "transactions"],
-        ["of", "for", "worth", "with", "under", "below", "at-most"],
-        ["at", "most", "up", "under", "below", "100"],
         [SAME_CARD_GROUP],
         ...windowMinutes(10),
       ],
@@ -1591,6 +1594,14 @@ const BUILT_IN_PATTERNS: SubjectPattern[] = [
         ["a", "an", "the"],
         ["fraudster", "fraud", "fraudsters", "scammer", "scammers"],
       ],
+      // "the payee is a confirmed fraudster"
+      [
+        ["payee", "payees", "counterparty", "recipient"],
+        ["is", "was", "has", "have", "had"],
+        ["a", "an", "the"],
+        ["confirmed", "known", "already", "flagged", "marked"],
+        ["fraudster", "fraud", "fraudsters", "scammer", "scammers"],
+      ],
       [
         ["payee", "payees", "counterparty", "recipient"],
         ["has", "have", "had", "is", "was"],
@@ -1602,6 +1613,15 @@ const BUILT_IN_PATTERNS: SubjectPattern[] = [
         ["confirmed", "known", "already"],
         ["fraud", "fraudster", "fraudsters", "scammer", "scammers"],
         ["payee", "payees", "counterparty"],
+      ],
+      // "the payee has a fraud verdict on record"
+      [
+        ["payee", "payees", "counterparty", "recipient"],
+        ["has", "have", "had", "is", "was"],
+        ["a", "an", "the"],
+        ["fraud", "fraudster", "fraudsters", "scammer", "scammers"],
+        ["on", "in"],
+        ["record", "file", "system", "list"],
       ],
     ],
   },
@@ -1617,6 +1637,28 @@ const BUILT_IN_PATTERNS: SubjectPattern[] = [
         ["the", "this", "that", "same"],
         ["payee", "payees", "counterparty", "recipient"],
       ],
+      // "the days since the payee was first seen"
+      [
+        ["days", "day"],
+        ["since", "ago"],
+        ["the", "this", "that", "same"],
+        ["payee", "payees", "counterparty", "recipient"],
+        ["was", "were", "has", "have", "had", "is"],
+        ["first", "initially", "originally"],
+        ["seen", "met", "paid", "known", "encountered"],
+      ],
+      // "the number of days since the payee was first seen"
+      [
+        ["number", "count", "how", "many"],
+        ["of"],
+        ["days", "day"],
+        ["since", "ago"],
+        ["the", "this", "that", "same"],
+        ["payee", "payees", "counterparty", "recipient"],
+        ["was", "were", "has", "have", "had", "is"],
+        ["first", "initially", "originally"],
+        ["seen", "met", "paid", "known", "encountered"],
+      ],
     ],
   },
   {
@@ -1631,6 +1673,21 @@ const BUILT_IN_PATTERNS: SubjectPattern[] = [
         ["as", "to", "in"],
         ["a", "an", "the"],
         ["beneficiary", "payee", "beneficiaries", "payees"],
+      ],
+      // "the minutes since the beneficiary was added"
+      [
+        ["minutes", "mins", "min"],
+        ["since", "ago", "after"],
+        ["the", "this", "that", "same"],
+        ["beneficiary", "beneficiaries", "payee", "payees"],
+        ["was", "were", "has", "have", "had", "is", "got", "been"],
+        ["added", "saved", "created", "registered", "made"],
+      ],
+      // "how many minutes ago the beneficiary was added"
+      [
+        ["beneficiary", "beneficiaries", "payee", "payees"],
+        ["was", "were", "has", "have", "had", "is", "got", "been"],
+        ["added", "saved", "created", "registered", "made"],
       ],
     ],
   },
@@ -1692,6 +1749,32 @@ const BUILT_IN_PATTERNS: SubjectPattern[] = [
         ["of", "for"],
         ["the", "this"],
         ["customer", "account-holder", "client"],
+      ],
+      // "the geo of the transaction is the customer's home geo"
+      [
+        ["the", "this"],
+        ["geo", "location", "city", "district", "place"],
+        ["of", "for", "on", "in"],
+        ["the", "this"],
+        ["event", "transaction", "payment"],
+        ["is", "was", "equals", "matches"],
+        ["the"],
+        ["customer's", "customer", "client"],
+        ["home", "usual", "home-geo", "regular", "normal"],
+        ["geo", "city", "district", "location", "place"],
+      ],
+      // "the geo of the transaction is the customer's home city"
+      [
+        ["the", "this"],
+        ["geo", "location", "city", "district", "place"],
+        ["of", "for", "on", "in"],
+        ["the", "this"],
+        ["event", "transaction", "payment"],
+        ["is", "was", "equals", "matches"],
+        ["the"],
+        ["customer's", "customer", "client"],
+        ["home", "usual", "home-geo", "regular", "normal"],
+        ["city", "geo", "district", "location", "place"],
       ],
     ],
   },
@@ -1822,8 +1905,29 @@ const EVENT_FIELD_PATTERNS: SubjectPattern[] = [
   },
   { keyword: "event.rail", alternatives: [[["rail"], ["of", "used", "is", "was", "sent"]]] },
   {
+    // A bare "the rail" or "the transfer rail".
+    keyword: "event.rail",
+    alternatives: [
+      [["rail"], ["of", "used", "is", "was", "sent"]],
+      [["the", "this"], ["rail"]],
+      [["rail"]],
+    ],
+  },
+  {
+    // "the transfer was sent by RTGS", "the rail used was NPSB".
+    keyword: "event.rail",
+    alternatives: [
+      [["transfer", "payment"], ["was", "is", "went", "went-through"], ["sent", "made", "sent-through", "routed", "done"]],
+      [["rail"], ["used", "of", "for"], ["the", "this"], ["transfer", "payment"]],
+    ],
+  },
+  {
     keyword: "event.memo",
-    alternatives: [[["memo"], ["written", "on", "of", "in", "is", "says", "text"]]],
+    alternatives: [
+      [["memo"], ["written", "on", "of", "in", "is", "says", "text", "contains", "mentions", "reads"]],
+      [["the", "this"], ["memo"]],
+      [["memo"]],
+    ],
   },
   {
     keyword: "event.geo",
@@ -1854,14 +1958,39 @@ const EVENT_FIELD_PATTERNS: SubjectPattern[] = [
       [["customer's", "customer", "clients", "client"], ["segment", "category", "type", "group"]],
       [["the", "this"], ["customer's", "customer", "clients", "client"], ["segment", "category", "type", "group"]],
       [["the", "this"], ["segment", "category", "type", "group"], ["of", "for"], ["the", "this"], ["customer", "customer's", "client", "account-holder"]],
+      // RL section 1.7: a segment "may be said in plain words that fit exactly
+      // one value": "the customer is an elderly customer", "elderly customers".
+      // The word after the noun must be a form of "be", so that a bare
+      // "the customer" never matches here.
+      [["customer", "customer's", "clients", "client"], ["is", "are", "was", "were", "be", "being"]],
     ],
   },
   {
     keyword: "event.customer.age_band",
     alternatives: [
       [["customer's", "customer"], ["age", "aged", "age-band", "ageband"]],
-      [["age", "aged", "age-band", "ageband"], ["of", "for"], ["the", "customer"]],
+      // "the age of the customer is "18-25"". The trailing copula belongs to
+      // the subject, or the leftover "customer is ..." would be matched again
+      // as the customer's segment.
+      [
+        ["age", "aged", "age-band", "ageband"],
+        ["of", "for"],
+        ["the", "this"],
+        ["customer", "customer's", "client"],
+        ["is", "are", "was", "were"],
+      ],
+      [
+        ["age", "aged", "age-band", "ageband"],
+        ["of", "for"],
+        ["the", "this"],
+        ["customer", "customer's", "client"],
+      ],
       [["the", "this"], ["customer's", "customer"], ["age", "aged", "age-band", "ageband"]],
+      // "the customer is aged 60 or more", "customers aged 60 or more".
+      // The age word must follow the noun, so that this wins over the segment
+      // pattern, which also matches "the customer is ...".
+      [["customer", "customer's", "clients", "client"], ["is", "are", "was", "were", "be"], ["aged", "age"]],
+      [["customer", "customer's", "clients", "client"], ["aged", "age"]],
     ],
   },
   {
@@ -1880,6 +2009,11 @@ const EVENT_FIELD_PATTERNS: SubjectPattern[] = [
       [["the", "this"], ["monthly"], ["average", "avg"], ["outgoing", "out", "spending", "amount"]],
       [["the", "this"], ["average", "avg"], ["monthly"], ["outgoing", "out", "spending", "amount"]],
       [["the", "this"], ["average", "avg"], ["outgoing", "out", "spending"], ["amount", "value"]],
+      // "the monthly average outgoing amount"
+      [["monthly"], ["average", "avg"], ["outgoing", "out", "spending"], ["amount", "value"]],
+      [["the", "this"], ["monthly"], ["average", "avg"], ["outgoing", "out", "spending"], ["amount", "value"]],
+      [["the", "this"], ["average", "avg"], ["monthly"], ["outgoing", "out", "spending"], ["amount", "value"]],
+      [["the", "this"], ["average"], ["avg"], ["outgoing", "out", "spending"], ["amount", "value"]],
     ],
   },
   {
@@ -1895,6 +2029,10 @@ const EVENT_FIELD_PATTERNS: SubjectPattern[] = [
       [["last", "previously"], ["active", "activity"], ["in", "for"], ["days", "day"]],
       [["the", "this"], ["days", "day"], ["since", "ago"], ["the", "this"], ["customer", "customer's", "client"], ["was", "were", "has", "have", "had", "is"], ["last", "previously", "most", "recent"], ["active", "activity"]],
       [["the", "this"], ["last", "previously", "most", "recent"], ["active", "activity"], ["days", "day"], ["of", "for"], ["the", "this"], ["customer", "customer's", "client"]],
+      // "the customer's account has been inactive for 90 days",
+      // "the customer has not been active for 90 days".
+      [["the", "this"], ["customer's", "customer"], ["account", "has", "have", "had"], ["has", "have", "had", "is", "was", "been", "be"]],
+      [["inactive", "dormant", "inactivity"], ["for", "in"], ["days", "day"]],
     ],
   },
   { keyword: "event.method", alternatives: [[["password"], ["was", "reset", "reset-method", "method"]]] },
@@ -1969,6 +2107,10 @@ const EVENT_FIELD_PATTERNS: SubjectPattern[] = [
       [["payee", "counterparty"], ["was"], ["first"], ["paid", "seen"]],
       [["the", "this"], ["payee", "counterparty"], ["was"], ["first"], ["paid", "seen"]],
       [["the", "this"], ["first", "first-seen"], ["seen"], ["of", "for"], ["the", "this"], ["payee", "counterparty"]],
+      // "the payee's first seen date", "the date this payee was first seen".
+      [["payee's", "payee", "counterparty"], ["first"], ["seen", "paid"], ["date", "day"]],
+      [["first", "first-seen"], ["seen", "paid"], ["date", "day"], ["of", "for"], ["the", "this"], ["payee", "counterparty"]],
+      [["the", "this"], ["payee's", "payee", "counterparty"], ["first", "first-seen"], ["seen", "paid"], ["date", "day"]],
     ],
   },
   {
@@ -2081,6 +2223,10 @@ export const SUBJECT_PATTERNS: SubjectPattern[] = [
  *
  * These must be pure filler: a word that carries meaning in any pattern (like
  * "was" or "is") may not be here, or the skip would eat it.
+ *
+ * "and" and "or" are deliberately not here. They are the connectors between
+ * two clauses, so a subject that starts before one of them would swallow it
+ * and the grouping of the condition would be lost.
  */
 const SKIPPABLE = new Set([
   "the",
@@ -2102,7 +2248,6 @@ const SKIPPABLE = new Set([
   "his",
   "her",
   "its",
-  "and",
   "same",
   "own",
   "also",

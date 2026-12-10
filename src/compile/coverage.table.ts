@@ -56,6 +56,10 @@ export const PARAPHRASES: Record<string, string[]> = {
     "the number of card payments on the same card in the 15 minutes before this one is 3 or more",
     "the count of card payments on the same card in the 15 minutes before this one is 3 or more",
   ],
+  "f.small_card_10m": [
+    "the number of small card payments on the same card in the 10 minutes before this one is 3 or more",
+    "the count of tiny card payments on the same card in the 10 minutes before this one is 3 or more",
+  ],
   "f.dev_big_60m": [
     "the number of outgoing payments of 10000 or more on the same device in the 60 minutes before this one is 3 or more",
     "the count of outgoing transactions of 10000 or more on the same device in the 60 minutes before this one is 3 or more",

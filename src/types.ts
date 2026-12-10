@@ -323,6 +323,8 @@ export interface SessionState {
   ended: boolean;
   /** Sequence numbers that were answered with a 422; they took their turn. */
   failedSeqs: Set<number>;
+  /** When the night was last touched, for the memory bound. */
+  lastTouchedAt?: number;
 }
 
 export interface StoredResponse {
