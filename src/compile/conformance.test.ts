@@ -282,6 +282,49 @@ describe("the grouping cues", () => {
     });
   });
 
+  test("a bare or at the head makes the whole group an any-group", () => {
+    expect(
+      conditionOf(
+        "If the amount is more than 10000 Taka or the customer is elderly or the rail is RTGS, then decline it as mule activity, and don't check any further rules.",
+      ),
+    ).toEqual({
+      any: [
+        { fact: "event.amount", op: "gt", value: 10000 },
+        { fact: "event.customer.segment", op: "eq", value: "ELDERLY" },
+        { fact: "event.rail", op: "eq", value: "RTGS" },
+      ],
+    });
+  });
+
+  test("three clauses joined by and", () => {
+    expect(
+      conditionOf(
+        "If the amount is more than 10000 Taka and the customer is elderly and the rail is RTGS, then decline it as mule activity, and don't check any further rules.",
+      ),
+    ).toEqual({
+      all: [
+        { fact: "event.amount", op: "gt", value: 10000 },
+        { fact: "event.customer.segment", op: "eq", value: "ELDERLY" },
+        { fact: "event.rail", op: "eq", value: "RTGS" },
+      ],
+    });
+  });
+
+  test("a not wraps a whole group", () => {
+    expect(
+      conditionOf(
+        "If it is not the case that either the amount is more than 10000 Taka or the customer is elderly, then decline it as mule activity, and don't check any further rules.",
+      ),
+    ).toEqual({
+      not: {
+        any: [
+          { fact: "event.amount", op: "gt", value: 10000 },
+          { fact: "event.customer.segment", op: "eq", value: "ELDERLY" },
+        ],
+      },
+    });
+  });
+
   test("all of these hold is not read as a hold outcome", () => {
     // "hold" is an outcome word only in "hold it". In "all of these hold: ..."
     // it is the verb of the grouping cue.

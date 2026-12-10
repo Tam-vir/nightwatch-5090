@@ -1118,11 +1118,18 @@ function buildGroup(
         stack[stack.length - 1]!.items.push(group);
         stack.push(group);
       } else if (connector.includes("or")) {
-        // A bare "or" continues the any-group we are in.
+        // A bare "or" continues the any-group we are in. When the first
+        // connector is an "or", the whole group is an any-group, so the root
+        // itself becomes one and the leaf before it joins it.
         if (stack[stack.length - 1]!.kind !== "any") {
-          const group: GroupBuilder = { kind: "any", items: [] };
-          stack[stack.length - 1]!.items.push(group);
-          stack.push(group);
+          if (index === 1 && stack.length === 1) {
+            // "A or B or C": the group is an any-group from the start.
+            root.kind = "any";
+          } else {
+            const group: GroupBuilder = { kind: "any", items: [] };
+            stack[stack.length - 1]!.items.push(group);
+            stack.push(group);
+          }
         }
       } else if (connector.includes("and")) {
         // "and" closes any-groups and returns to the enclosing all-group.
