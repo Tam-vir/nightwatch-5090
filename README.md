@@ -3,6 +3,8 @@
 A Bun and Hono rule-engine service for the RUET CSE Fest 2K27 Night Watch
 challenge (Mission 01).
 
+This project uses [puku.ai](https://puku.ai) for AI-assisted development.
+
 The grader streams simulated banking "nights" at a deployed HTTPS service.
 Every event must get exactly one correct response, returned synchronously
 within 8 seconds.
